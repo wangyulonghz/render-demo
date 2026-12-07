@@ -1,0 +1,62 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.0",
+  "base_commit_sha": "e4017dc63a35a8e4c2b5b061ac918be218b87fa0",
+  "prompts": {},
+  "commit_stats": {
+    "git_diff_added_lines": 92,
+    "git_diff_deleted_lines": 42,
+    "ai_additions": 0,
+    "ai_accepted": 0,
+    "BYMC": 89,
+    "mixed_additions": 0,
+    "BYAC": 0,
+    "BYRC": 0,
+    "per_file": {
+      ".python-version": {
+        "BYMC": [
+          "1"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "README.md": {
+        "BYMC": [
+          "3",
+          "10-11",
+          "16-17",
+          "20",
+          "22-34"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      },
+      "app.py": {
+        "BYMC": [
+          "2",
+          "5-6",
+          "8-12",
+          "14",
+          "17",
+          "19",
+          "32-38",
+          "46",
+          "63",
+          "67",
+          "74-75",
+          "77-83",
+          "85-89",
+          "91-96",
+          "98-109",
+          "111-125",
+          "131"
+        ],
+        "BYAC": [],
+        "BYRC": []
+      }
+    }
+  },
+  "commit_timestamp": 1796647813,
+  "requirement_id": ""
+}
