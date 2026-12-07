@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Render 免费层测试服务：验证部署链路是否通畅。
+"""部署验证服务：零依赖 WSGI 应用，可同时跑在 Vercel 和 Render 上。
 
 提供:
-  GET /        首页，显示运行状态
-  GET /health  健康检查（用于 keep-alive 探活）
+  GET /         首页，显示运行状态
+  GET /health   健康检查（用于探活）
   GET /api/info 返回运行时信息
+
+Vercel: 根目录 app.py 定义顶层 app（WSGI callable），Vercel 自动识别并
+        把所有请求路由到这里，无需 Start Command、无需 PORT。
+Render: python3 app.py 由 wsgiref 起服务，读取 PORT 环境变量。
+本地:   python3 app.py，默认 8000 端口。
 """
+import json
 import os
-import sys
 import platform
+import sys
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from wsgiref.simple_server import make_server
 
 START = datetime.now(timezone.utc)
 
@@ -23,8 +29,13 @@ def runtime_info():
         "uptime_seconds": int((datetime.now(timezone.utc) - START).total_seconds()),
         "python": sys.version.split()[0],
         "platform": platform.platform(),
-        "region": os.environ.get("RENDER_REGION", "unknown"),
-        "hostname": os.environ.get("RENDER_INSTANCE_ID", "unknown"),
+        "region": os.environ.get(
+            "VERCEL_REGION", os.environ.get("RENDER_REGION", "unknown")
+        ),
+        "hostname": os.environ.get(
+            "VERCEL_URL", os.environ.get("RENDER_INSTANCE_ID", "unknown")
+        ),
+        "vercel": bool(os.environ.get("VERCEL")),
         "render": bool(os.environ.get("RENDER")),
     }
 
@@ -32,7 +43,7 @@ def runtime_info():
 INDEX = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Render 部署验证</title>
+<title>部署链路验证</title>
 <style>
  body{{margin:0;min-height:100vh;display:grid;place-items:center;
    font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
@@ -49,47 +60,72 @@ INDEX = """<!doctype html>
 </style></head><body>
 <div class="card">
   <h1>部署链路验证 <span class="ok">运行中</span></h1>
-  <p style="color:#8b949e;margin:0">Render 免费层 · 服务已成功启动</p>
+  <p style="color:#8b949e;margin:0">零依赖 Python 服务 · 已成功启动</p>
   <dl>
     <dt>Python</dt><dd>{python}</dd>
     <dt>区域</dt><dd>{region}</dd>
+    <dt>平台</dt><dd>{platform_name}</dd>
     <dt>已运行</dt><dd>{uptime} 秒</dd>
     <dt>接口</dt><dd><code>/health</code> <code>/api/info</code></dd>
   </dl>
 </div></body></html>
 """
 
+JSON_TYPE = "application/json; charset=utf-8"
+HTML_TYPE = "text/html; charset=utf-8"
 
-class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+
+def app(environ, start_response):
+    """WSGI 入口：Vercel 会识别并调用它处理所有请求。"""
+    path = environ.get("PATH_INFO", "/") or "/"
+    method = environ.get("REQUEST_METHOD", "GET").upper()
+
+    def respond(status, body, content_type):
         raw = body.encode("utf-8") if isinstance(body, str) else body
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+        start_response(
+            status,
+            [("Content-Type", content_type), ("Content-Length", str(len(raw)))],
+        )
+        return [raw]
 
-    def do_GET(self):
-        import json
+    if method not in ("GET", "HEAD"):
+        return respond(
+            "405 Method Not Allowed",
+            json.dumps({"error": "method not allowed"}),
+            JSON_TYPE,
+        )
 
-        path = self.path.split("?")[0]
-        if path == "/":
-            info = runtime_info()
-            self._send(200, INDEX.format(
-                python=info["python"], region=info["region"],
-                uptime=info["uptime_seconds"]), "text/html; charset=utf-8")
-        elif path == "/health":
-            self._send(200, json.dumps({"status": "ok"}))
-        elif path == "/api/info":
-            self._send(200, json.dumps(runtime_info(), ensure_ascii=False, indent=2))
-        else:
-            self._send(404, json.dumps({"error": "not found"}))
+    if path == "/":
+        info = runtime_info()
+        platform_name = "Vercel" if info["vercel"] else (
+            "Render" if info["render"] else "本地"
+        )
+        html = INDEX.format(
+            python=info["python"],
+            region=info["region"],
+            platform_name=platform_name,
+            uptime=info["uptime_seconds"],
+        )
+        return respond("200 OK", html, HTML_TYPE)
 
-    def log_message(self, fmt, *args):
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+    if path == "/health":
+        return respond("200 OK", json.dumps({"status": "ok"}), JSON_TYPE)
+
+    if path == "/api/info":
+        return respond(
+            "200 OK",
+            json.dumps(runtime_info(), ensure_ascii=False, indent=2),
+            JSON_TYPE,
+        )
+
+    return respond("404 Not Found", json.dumps({"error": "not found"}), JSON_TYPE)
+
+
+# 兼容某些 WSGI 服务器习惯查找 application 变量名
+application = app
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
     print(f"listening on 0.0.0.0:{port}", flush=True)
-    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    make_server("0.0.0.0", port, app).serve_forever()
